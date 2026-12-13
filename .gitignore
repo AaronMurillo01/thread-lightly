@@ -1,0 +1,24 @@
+# Build output
+build/
+bin/
+*.o
+*.obj
+*.d
+*.a
+*.so
+*.dll
+*.dylib
+*.exe
+*.out
+
+# Editor and IDE folders
+.vscode/
+.idea/
+.vs/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
