@@ -54,9 +54,9 @@ Compare performance (throughput and response time) of single-threaded and multi-
 - [ ] How payroll interacts with incoming requests
 
 **Aaron Murillo: shared data, synchronization, performance testing**
-- [ ] Shared employee and time sheet data structures
-- [ ] Reader-writer locking for the shared data
-- [ ] Consistent payroll snapshots
-- [ ] Deadlock and race condition checks
-- [ ] Stress tests and single-threaded vs multi-threaded benchmarks
-- [ ] GitHub repo and version control
+- [x] Shared employee and time sheet data structures
+- [x] Reader-writer locking for the shared data
+- [x] Consistent payroll snapshots
+- [x] Deadlock and race condition checks
+- [x] Stress tests and single-threaded vs multi-threaded benchmarks
+- [x] GitHub repo and version control
