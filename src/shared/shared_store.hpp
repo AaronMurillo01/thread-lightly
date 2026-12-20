@@ -17,10 +17,10 @@ struct PayrollSnapshot {
 
 // Thread-safe storage for employee records and time sheets.
 //
-// Locking discipline:
+// Locking rules:
 // 1. Fixed lock order: always acquire employees_mutex_ before timesheets_mutex_.
 // 2. Callers must release any queue lock before calling into SharedStore.
-// 3. Reads return copies by value so no caller holds references after unlocking.
+// 3. Reads and snapshots return copies so no caller holds references after unlocking.
 class SharedStore {
 public:
     SharedStore() = default;
@@ -39,18 +39,20 @@ public:
     std::size_t employeeCount() const;
 
     // Time sheet operations
-    // submitHours adds hours to the employee's time sheet (returns false if employee missing or hours negative).
-    bool submitHours(EmployeeId id, double regular_hours, double overtime_hours);
-    // setTimeSheet replaces the employee's time sheet (returns false if employee missing or hours negative).
+    // Adds raw hours to the employee's time sheet (returns false if employee missing or hours invalid).
+    bool submitHours(EmployeeId id, double hours);
+    // Replaces the employee's time sheet (returns false if employee missing or hours invalid).
     bool setTimeSheet(const TimeSheet& sheet);
     bool approveTimeSheet(EmployeeId id);
+    bool resetTimeSheet(EmployeeId id);
+    void resetAllTimeSheets();
     std::optional<TimeSheet> getTimeSheet(EmployeeId id) const;
     std::size_t timeSheetCount() const;
 
     // Inserts or updates both records together in a single locked operation.
     void addEmployeeWithTimeSheet(const Employee& employee, const TimeSheet& sheet);
 
-    // Consistent snapshots for payroll: shared lock, copy, release lock before returning.
+    // Consistent snapshots for payroll: shared lock, copy, release before returning.
     std::unordered_map<EmployeeId, TimeSheet> snapshotTimeSheets() const;
     PayrollSnapshot snapshotForPayroll() const;
 
