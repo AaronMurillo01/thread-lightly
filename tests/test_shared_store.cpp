@@ -1,7 +1,6 @@
 #include "shared_store.hpp"
 
 #include <cassert>
-#include <cmath>
 #include <iostream>
 #include <limits>
 
@@ -30,7 +29,7 @@ void testEmployeeCrudAndDuplicates() {
     assert(fetched->hourly_rate == 45.0);
     assert(!fetched->is_manager);
 
-    // Duplicate insert with the same ID should update in place, not grow count.
+    // Same ID should overwrite in place instead of adding a duplicate entry.
     Employee alice_promoted{101, "Alice", "Management", 60.0, true};
     store.upsertEmployee(alice_promoted);
     assert(store.employeeCount() == 1);
@@ -50,7 +49,7 @@ void testEmployeeCrudAndDuplicates() {
 void testTimeSheetOperationsAndValidation() {
     SharedStore store;
 
-    // Missing employee IDs must be rejected so orphan time sheets cannot exist.
+    // Reject missing employees so orphan time sheets cannot be created.
     assert(!store.submitHours(999, 8.0));
     assert(!store.setTimeSheet(TimeSheet{999, 8.0, false, 0}));
     assert(!store.approveTimeSheet(999));
@@ -60,7 +59,6 @@ void testTimeSheetOperationsAndValidation() {
 
     store.upsertEmployee(Employee{1, "Bob", "Operations", 30.0, false});
 
-    // Reject negative, NaN, and infinite hours.
     assert(!store.submitHours(1, -2.0));
     assert(!store.submitHours(1, std::numeric_limits<double>::quiet_NaN()));
     assert(!store.submitHours(1, std::numeric_limits<double>::infinity()));
@@ -68,7 +66,6 @@ void testTimeSheetOperationsAndValidation() {
     assert(!store.setTimeSheet(TimeSheet{1, std::numeric_limits<double>::quiet_NaN(), false, 0}));
     assert(store.timeSheetCount() == 0);
 
-    // Submitting hours creates the time sheet and accumulates on later calls.
     assert(store.submitHours(1, 8.0));
     auto sheet = store.getTimeSheet(1);
     assert(sheet.has_value());
@@ -83,7 +80,7 @@ void testTimeSheetOperationsAndValidation() {
     assert(sheet->approved);
     assert(sheet->version == 2);
 
-    // Adding more hours clears approval and increments version.
+    // New hours require fresh approval.
     assert(store.submitHours(1, 4.5));
     sheet = store.getTimeSheet(1);
     assert(sheet.has_value());
@@ -91,7 +88,7 @@ void testTimeSheetOperationsAndValidation() {
     assert(!sheet->approved);
     assert(sheet->version == 3);
 
-    // setTimeSheet replaces fields while keeping version strictly increasing.
+    // Caller passes version 0, but stored version must still go up.
     assert(store.setTimeSheet(TimeSheet{1, 40.0, true, 0}));
     sheet = store.getTimeSheet(1);
     assert(sheet.has_value());
@@ -99,7 +96,6 @@ void testTimeSheetOperationsAndValidation() {
     assert(sheet->approved);
     assert(sheet->version == 4);
 
-    // resetTimeSheet zeros hours, clears approval, and increments version.
     assert(store.resetTimeSheet(1));
     sheet = store.getTimeSheet(1);
     assert(sheet.has_value());
@@ -111,7 +107,7 @@ void testTimeSheetOperationsAndValidation() {
 void testCombinedInsertRemoveAndResetAll() {
     SharedStore store;
 
-    // Deliberately pass a mismatched employee_id and negative hours to verify normalization.
+    // Bad employee_id and negative hours should be normalized to keep the store valid.
     Employee emp1{10, "Cara", "HR", 35.0, true};
     TimeSheet raw1{999, -5.0, true, 0};
     store.addEmployeeWithTimeSheet(emp1, raw1);
@@ -124,7 +120,6 @@ void testCombinedInsertRemoveAndResetAll() {
     assert(sheet1->hours_worked == 0.0);
     assert(sheet1->version == 1);
 
-    // Duplicate addEmployeeWithTimeSheet updates both records and bumps version.
     store.addEmployeeWithTimeSheet(
         Employee{10, "Cara", "HR", 38.0, true},
         TimeSheet{10, 42.0, true, 0});
@@ -146,7 +141,7 @@ void testCombinedInsertRemoveAndResetAll() {
     assert(s10.has_value() && s10->hours_worked == 0.0 && !s10->approved && s10->version == 3);
     assert(s20.has_value() && s20->hours_worked == 0.0 && !s20->approved && s20->version == 2);
 
-    // Removing an employee must also remove their time sheet.
+    // Deleting an employee also removes their time sheet so snapshots stay consistent.
     assert(store.removeEmployee(10));
     assert(!store.getEmployee(10).has_value());
     assert(!store.getTimeSheet(10).has_value());
@@ -166,12 +161,10 @@ void testSnapshotsAreIsolatedCopies() {
     auto ts_snap = store.snapshotTimeSheets();
     PayrollSnapshot payroll_snap = store.snapshotForPayroll();
 
-    // Mutate the store after taking snapshots.
     assert(store.submitHours(1, 10.0));
     assert(store.removeEmployee(2));
     store.resetAllTimeSheets();
 
-    // Snapshots must still reflect the pre-mutation state.
     assert(ts_snap.size() == 2);
     assert(ts_snap.at(1).hours_worked == 40.0);
     assert(ts_snap.at(1).approved);

@@ -6,12 +6,12 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <mutex>
 #include <random>
 #include <string>
 #include <thread>
-#include <unordered_map>
 #include <vector>
 
 using thread_lightly::Employee;
@@ -22,10 +22,8 @@ using thread_lightly::TimeSheet;
 
 namespace {
 
-// Verifies an Employee record has no mixed fields from two different writes.
+// Writers encode the same step value into every field so a torn read fails here.
 void assertEmployeeNotTorn(const Employee& emp) {
-    // Format written by test: name = "Emp_<id>_<step>", department = "Dept_<step>",
-    // hourly_rate = 20.0 + step, is_manager = (step % 2 == 0).
     const std::string prefix = "Emp_" + std::to_string(emp.id) + "_";
     assert(emp.name.rfind(prefix, 0) == 0);
 
@@ -35,9 +33,8 @@ void assertEmployeeNotTorn(const Employee& emp) {
     assert(emp.is_manager == (step % 2 == 0));
 }
 
-// Verifies a TimeSheet record has no mixed fields from two different writes.
+// Writers pair hours_worked = step with approved = (step % 2 == 0) to catch torn writes.
 void assertTimeSheetNotTorn(EmployeeId expected_id, const TimeSheet& sheet) {
-    // Format written by test: hours_worked = step * 1.0, approved = (step % 2 == 0).
     assert(sheet.employee_id == expected_id);
     assert(std::isfinite(sheet.hours_worked));
     assert(sheet.hours_worked >= 0.0);
@@ -175,7 +172,7 @@ void testSnapshotCrossTableConsistencyUnderChurn() {
             while (!stop_snapshots.load(std::memory_order_relaxed)) {
                 PayrollSnapshot snap = store.snapshotForPayroll();
 
-                // Every time sheet in a snapshot must belong to an employee in the same snapshot.
+                // Every time sheet in a snapshot must have a matching employee in that snapshot.
                 for (const auto& [id, sheet] : snap.timesheets) {
                     assert(sheet.employee_id == id);
                     assert(std::isfinite(sheet.hours_worked));
@@ -220,7 +217,7 @@ void testSnapshotCrossTableConsistencyUnderChurn() {
                     store.submitHours(dyn_dist(rng), 2.0);
                 } else if (op == 6) {
                     auto ts = store.snapshotTimeSheets();
-                    (void)ts.size();
+                    assert(ts.size() >= static_cast<std::size_t>(kPermanentCount));
                 } else if (i % 50 == 0) {
                     store.resetAllTimeSheets();
                 }
@@ -270,7 +267,7 @@ void testNoDeadlockWithTimeout() {
                         store.upsertEmployee(Employee{id, "W", "Ops", 32.0, false});
                         break;
                     case 1:
-                        (void)store.getEmployee(id);
+                        store.getEmployee(id);
                         break;
                     case 2:
                         store.removeEmployee(id);
@@ -293,13 +290,13 @@ void testNoDeadlockWithTimeout() {
                             TimeSheet{id, 6.0, true, 0});
                         break;
                     case 8:
-                        (void)store.snapshotForPayroll();
+                        store.snapshotForPayroll();
                         break;
                     case 9:
                         if (i % 40 == 0) {
                             store.resetAllTimeSheets();
                         } else {
-                            (void)store.snapshotTimeSheets();
+                            store.snapshotTimeSheets();
                         }
                         break;
                 }
@@ -325,7 +322,7 @@ void testNoDeadlockWithTimeout() {
         std::cerr << "FAIL: Deadlock test timed out after "
                   << kTimeout.count() << "s (" << finished_threads << "/"
                   << kThreads << " threads finished).\n";
-        // Abort directly because joining deadlocked threads would hang forever.
+        // Joining deadlocked threads would hang forever, so abort directly.
         std::abort();
     }
 

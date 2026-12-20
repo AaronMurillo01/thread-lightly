@@ -13,11 +13,13 @@ bool isValidHours(double hours) {
 
 }  // namespace
 
+// Locks: employees_mutex_ (unique)
 void SharedStore::upsertEmployee(const Employee& employee) {
     std::unique_lock emp_lock(employees_mutex_);
     employees_[employee.id] = employee;
 }
 
+// Locks: employees_mutex_ (shared)
 std::optional<Employee> SharedStore::getEmployee(EmployeeId id) const {
     std::shared_lock emp_lock(employees_mutex_);
     auto it = employees_.find(id);
@@ -27,8 +29,9 @@ std::optional<Employee> SharedStore::getEmployee(EmployeeId id) const {
     return it->second;
 }
 
+// Locks: employees_mutex_ (unique), then timesheets_mutex_ (unique)
 bool SharedStore::removeEmployee(EmployeeId id) {
-    // Keep global lock order (employees before time sheets) to prevent deadlocks.
+    // Employees first, then time sheets to keep the global lock order.
     std::unique_lock emp_lock(employees_mutex_);
     std::unique_lock ts_lock(timesheets_mutex_);
 
@@ -36,18 +39,20 @@ bool SharedStore::removeEmployee(EmployeeId id) {
     return employees_.erase(id) > 0;
 }
 
+// Locks: employees_mutex_ (shared)
 std::size_t SharedStore::employeeCount() const {
     std::shared_lock emp_lock(employees_mutex_);
     return employees_.size();
 }
 
+// Locks: employees_mutex_ (shared), then timesheets_mutex_ (unique)
 bool SharedStore::submitHours(EmployeeId id, double hours) {
     if (!isValidHours(hours)) {
         return false;
     }
 
-    // Hold a shared lock on employees across the time sheet write so the
-    // employee cannot be removed between the check and the insert/update.
+    // Keep the shared employee lock across the write so the employee cannot
+    // be deleted between the lookup and the time sheet update.
     std::shared_lock emp_lock(employees_mutex_);
     if (employees_.find(id) == employees_.end()) {
         return false;
@@ -62,6 +67,7 @@ bool SharedStore::submitHours(EmployeeId id, double hours) {
     return true;
 }
 
+// Locks: employees_mutex_ (shared), then timesheets_mutex_ (unique)
 bool SharedStore::setTimeSheet(const TimeSheet& sheet) {
     if (!isValidHours(sheet.hours_worked)) {
         return false;
@@ -80,6 +86,7 @@ bool SharedStore::setTimeSheet(const TimeSheet& sheet) {
     return true;
 }
 
+// Locks: timesheets_mutex_ (unique)
 bool SharedStore::approveTimeSheet(EmployeeId id) {
     std::unique_lock ts_lock(timesheets_mutex_);
     auto it = timesheets_.find(id);
@@ -91,6 +98,7 @@ bool SharedStore::approveTimeSheet(EmployeeId id) {
     return true;
 }
 
+// Locks: timesheets_mutex_ (unique)
 bool SharedStore::resetTimeSheet(EmployeeId id) {
     std::unique_lock ts_lock(timesheets_mutex_);
     auto it = timesheets_.find(id);
@@ -103,6 +111,7 @@ bool SharedStore::resetTimeSheet(EmployeeId id) {
     return true;
 }
 
+// Locks: timesheets_mutex_ (unique)
 void SharedStore::resetAllTimeSheets() {
     std::unique_lock ts_lock(timesheets_mutex_);
     for (auto& entry : timesheets_) {
@@ -112,6 +121,7 @@ void SharedStore::resetAllTimeSheets() {
     }
 }
 
+// Locks: timesheets_mutex_ (shared)
 std::optional<TimeSheet> SharedStore::getTimeSheet(EmployeeId id) const {
     std::shared_lock ts_lock(timesheets_mutex_);
     auto it = timesheets_.find(id);
@@ -121,13 +131,15 @@ std::optional<TimeSheet> SharedStore::getTimeSheet(EmployeeId id) const {
     return it->second;
 }
 
+// Locks: timesheets_mutex_ (shared)
 std::size_t SharedStore::timeSheetCount() const {
     std::shared_lock ts_lock(timesheets_mutex_);
     return timesheets_.size();
 }
 
+// Locks: employees_mutex_ (unique), then timesheets_mutex_ (unique)
 void SharedStore::addEmployeeWithTimeSheet(const Employee& employee, const TimeSheet& sheet) {
-    // Acquire both write locks in fixed order so both maps change together.
+    // Fixed lock order so both maps change together without deadlock risk.
     std::unique_lock emp_lock(employees_mutex_);
     std::unique_lock ts_lock(timesheets_mutex_);
 
@@ -143,14 +155,16 @@ void SharedStore::addEmployeeWithTimeSheet(const Employee& employee, const TimeS
     target.version = next_version;
 }
 
+// Locks: timesheets_mutex_ (shared)
 std::unordered_map<EmployeeId, TimeSheet> SharedStore::snapshotTimeSheets() const {
     std::shared_lock ts_lock(timesheets_mutex_);
-    // Copy under the shared lock; RAII unlocks when this function exits.
+    // Copy while locked; RAII releases the lock before returning to the caller.
     return timesheets_;
 }
 
+// Locks: employees_mutex_ (shared), then timesheets_mutex_ (shared)
 PayrollSnapshot SharedStore::snapshotForPayroll() const {
-    // Take both shared locks in fixed order so both copies reflect one consistent moment.
+    // Fixed lock order so both copies match the same point in time.
     std::shared_lock emp_lock(employees_mutex_);
     std::shared_lock ts_lock(timesheets_mutex_);
 

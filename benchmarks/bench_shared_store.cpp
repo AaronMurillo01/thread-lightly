@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -54,8 +53,7 @@ struct BenchmarkResult {
     double p95_latency_us = 0.0;
 };
 
-// Reusable request handler signature so this harness can later plug into
-// Mallory's queue/worker pool and Kearey's HR/payroll request router.
+// Kept generic so we can swap in the full queue + HR handler later.
 using RequestHandler = std::function<double(const Request&)>;
 
 void seedStore(SharedStore& store, int employee_count) {
@@ -72,7 +70,7 @@ void seedStore(SharedStore& store, int employee_count) {
     }
 }
 
-// Simulated Friday mix: 88% reads, 11% writes, 1% periodic payroll snapshots.
+// Friday request mix: 88% reads, 11% writes, 1% payroll snapshots.
 std::vector<Request> buildFridayWorkload(const WorkloadConfig& config) {
     std::vector<Request> requests;
     requests.reserve(config.total_requests);
@@ -105,7 +103,6 @@ std::vector<Request> buildFridayWorkload(const WorkloadConfig& config) {
     return requests;
 }
 
-// Formats a single employee or time sheet response outside the store locks.
 double formatResponseWork(const std::string& label, EmployeeId id, double primary, double secondary) {
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(2)
@@ -114,8 +111,7 @@ double formatResponseWork(const std::string& label, EmployeeId id, double primar
     return static_cast<double>(payload.size()) + primary;
 }
 
-// Runs regular, overtime, tax, and pay-stub formatting on the copied snapshot
-// after all store locks have been released.
+// Done on the copied snapshot after store locks are already released.
 double calculatePayrollOnCopy(const PayrollSnapshot& snapshot) {
     constexpr double kRegularCap = 40.0;
     constexpr double kOvertimeMultiplier = 1.5;
@@ -180,7 +176,7 @@ BenchmarkResult runBenchmark(
     std::vector<std::vector<double>> per_thread_latencies(thread_count);
     std::vector<double> per_thread_sinks(thread_count, 0.0);
 
-    // Pre-size latency vectors so memory allocation does not distort timing.
+    // Reserve up front so vector growth does not skew latency readings.
     const std::size_t base_chunk = total_ops / static_cast<std::size_t>(thread_count);
     const std::size_t remainder = total_ops % static_cast<std::size_t>(thread_count);
     for (int t = 0; t < thread_count; ++t) {
@@ -210,7 +206,7 @@ BenchmarkResult runBenchmark(
         run_slice(0, 0, total_ops);
         wall_end = Clock::now();
     } else {
-        // Wait for all worker threads to spawn before starting the timer.
+        // Start timing only after all worker threads are ready.
         std::latch ready_latch(thread_count);
         std::latch start_latch(1);
 
@@ -241,7 +237,7 @@ BenchmarkResult runBenchmark(
         wall_end = Clock::now();
     }
 
-    // Prevent the compiler from optimizing away handler return values.
+    // Keep the optimizer from dropping the work inside handler().
     static std::atomic<double> sink_guard{0.0};
     double total_sink = 0.0;
     for (double val : per_thread_sinks) {
@@ -315,8 +311,8 @@ int main() {
 
     std::cout << "Thread Lightly - SharedStore Friday Load Benchmark\n";
     std::cout << "Employees: " << config.employee_count
-              << " | Total ops per run: " << config.total_requests
-              << " | Mix: 88% reads, 11% writes, 1% payroll snapshots\n";
+              << " | Total ops: " << config.total_requests
+              << " | Mix: 88% reads, 11% writes, 1% snapshots\n";
 
     std::vector<BenchmarkResult> results;
     results.reserve(thread_counts.size());
