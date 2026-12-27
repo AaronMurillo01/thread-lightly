@@ -54,15 +54,15 @@ make bench   # run single-threaded vs multi-threaded benchmark
 - [X] Worker thread pool
 - [X] Task distribution between producers and consumers
 - [X] Mutexes and condition variables for the queue
-- [ ] Integration of everyone's pieces
+- [X] Integration of everyone's pieces
 
 **Kearey Smith: HR and payroll, client simulation**
-- [ ] HR/payroll requirements and functionality
-- [ ] Employee and time sheet operations
-- [ ] Simulated client threads (employees and managers)
-- [ ] Request types (submit hours, view time sheets, check employee info)
-- [ ] Payroll calculations, regular and overtime
-- [ ] How payroll interacts with incoming requests
+- [X] HR/payroll requirements and functionality
+- [X] Employee and time sheet operations
+- [X] Simulated client threads (employees and managers)
+- [X] Request types (submit hours, view time sheets, check employee info)
+- [X] Payroll calculations, regular and overtime
+- [X] How payroll interacts with incoming requests
 
 **Aaron Murillo: shared data, synchronization, performance testing**
 - [x] Shared employee and time sheet data structures
