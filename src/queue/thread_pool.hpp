@@ -4,6 +4,7 @@
 #include "task_queue.hpp"
 
 #include <cstddef>
+#include <condition_variable>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -26,14 +27,14 @@ namespace thread_lightly {
                 );
             }
 
-            for (std::size_t i = 0; i < worker_count; ++i) { //start worker threads
+            for (std::size_t i = 0; i < worker_count; ++i) {
                 workers_.emplace_back([this]() {
                     workerLoop();
                 });
             }
         }
 
-        ThreadPool(const ThreadPool&) = delete; //prevent copying a threadpool
+        ThreadPool(const ThreadPool&) = delete;
         ThreadPool& operator=(const ThreadPool&) = delete;
 
         ~ThreadPool() {
@@ -42,29 +43,60 @@ namespace thread_lightly {
 
         void submit(Task task) {
             if (!task.execute) {
-                throw std::invalid_argument("Cannot submit an empty task.");
-            }
-            std::lock_guard<std::mutex> lock(shutdown_mutex_);
-            if (stopping_) {
-                throw std::runtime_error(
-                    "Cannot submit tasks to a stopped thread pool."
+                throw std::invalid_argument(
+                    "Cannot submit an empty task."
                 );
             }
 
-            queue_.push(std::move(task));
+            {
+                std::lock_guard<std::mutex> lock(submission_mutex_);
+
+                if (stopping_) {
+                    throw std::runtime_error(
+                        "Cannot submit tasks to a stopped thread pool."
+                    );
+                }
+
+                ++active_submissions_;
+            }
+
+            try {
+                queue_.push(std::move(task));
+            }
+            catch (...) {
+                finishSubmission();
+                throw;
+            }
+
+            finishSubmission();
         }
 
         void shutdown() {
-            std::lock_guard<std::mutex> lock(shutdown_mutex_);
-            if (stopping_) {
-                return;
+            {
+                std::unique_lock<std::mutex> lock(submission_mutex_);
+
+                if (stopping_) {
+                    return;
+                }
+
+                stopping_ = true;
+
+                submissions_finished_.wait(
+                    lock,
+                    [this]() {
+                        return active_submissions_ == 0;
+                    }
+                );
             }
 
-            stopping_ = true;
-            for (std::size_t i = 0; i < workers_.size(); ++i) { //send a shutdown signal for each worker
+            // All accepted submissions have finished.
+            // No new submissions can begin after stopping_ is set.
+
+            for (std::size_t i = 0; i < workers_.size(); ++i) {
                 queue_.push(Task{});
             }
-            for (auto& worker : workers_) { //wait for workers to finish
+
+            for (auto& worker : workers_) {
                 if (worker.joinable()) {
                     worker.join();
                 }
@@ -72,24 +104,39 @@ namespace thread_lightly {
         }
 
     private:
+        void finishSubmission() {
+            {
+                std::lock_guard<std::mutex> lock(submission_mutex_);
+                --active_submissions_;
+            }
+
+            submissions_finished_.notify_all();
+        }
+
         void workerLoop() {
             while (true) {
                 Task task = queue_.pop();
-                if (!task.execute) { //empty task tells worker to stop
+
+                if (!task.execute) {
                     break;
                 }
+
                 try {
                     task.execute();
                 }
                 catch (...) {
-                    //prevent an exception from terminating the worker.
+                    // Prevent an exception from terminating the worker.
                 }
             }
         }
 
         TaskQueue queue_;
         std::vector<std::thread> workers_;
-        std::mutex shutdown_mutex_;
+
+        std::mutex submission_mutex_;
+        std::condition_variable submissions_finished_;
+
+        std::size_t active_submissions_ = 0;
         bool stopping_ = false;
     };
 
