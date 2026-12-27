@@ -50,10 +50,10 @@ make bench   # run single-threaded vs multi-threaded benchmark
 ## Task checklist
 
 **Mallory Rose: request queue and worker pool**
-- [ ] Bounded producer/consumer task queue
-- [ ] Worker thread pool
-- [ ] Task distribution between producers and consumers
-- [ ] Mutexes and condition variables for the queue
+- [X] Bounded producer/consumer task queue using C++20 semaphores
+- [X] Worker thread pool
+- [X] Task distribution between producers and consumers
+- [X] Mutexes and condition variables for the queue
 - [ ] Integration of everyone's pieces
 
 **Kearey Smith: HR and payroll, client simulation**
