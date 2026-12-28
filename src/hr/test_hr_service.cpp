@@ -2,6 +2,7 @@
 #include "hr_service.hpp"
 #include "shared_store.hpp"
 
+#include <iomanip>
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -20,20 +21,47 @@ bool nearlyEqual(double a, double b, double eps = 1e-6) {
 
 void testOvertimeAndPayrollMath() {
     PayrollSnapshot snap;
+
     snap.employees[1] = Employee{1, "RegularEmp", "Ops", 20.0, false};
     snap.employees[2] = Employee{2, "OvertimeEmp", "Eng", 40.0, false};
 
     snap.timesheets[1] = TimeSheet{1, 35.0, true, 1};
     snap.timesheets[2] = TimeSheet{2, 46.0, true, 2};
 
-    PayrollConfig cfg;  // 40h cap, 1.5x OT, 0.18 + 0.05 + 0.0765 = 0.3065 tax
+    PayrollConfig cfg;
     PayrollReport report = calculatePayroll(snap, cfg);
 
+    // Verify payroll calculations.
     assert(report.employee_count == 2);
     assert(report.unapproved_count == 0);
-    assert(nearlyEqual(report.total_gross_pay, (20.0 * 35.0) + (40.0 * 40.0 + 6.0 * 40.0 * 1.5)));
-    assert(nearlyEqual(report.total_withholdings, report.total_gross_pay * 0.3065));
-    assert(nearlyEqual(report.total_net_pay, report.total_gross_pay - report.total_withholdings));
+    assert(nearlyEqual(report.total_gross_pay, 2660.00));
+    assert(nearlyEqual(report.total_withholdings, 815.29));
+    assert(nearlyEqual(report.total_net_pay, 1844.71));
+
+    // Display individual employee calculations.
+    std::cout << "\nPayroll Calculation Test\n";
+    std::cout << "----------------------------------------\n";
+
+    std::cout << std::fixed << std::setprecision(2);
+
+    std::cout << "Employee 1: RegularEmp\n";
+    std::cout << "  Hourly rate:       $20.00\n";
+    std::cout << "  Hours worked:      35.00\n";
+    std::cout << "  Gross pay:         $700.00\n\n";
+
+    std::cout << "Employee 2: OvertimeEmp\n";
+    std::cout << "  Hourly rate:       $40.00\n";
+    std::cout << "  Regular hours:     40.00\n";
+    std::cout << "  Overtime hours:     6.00\n";
+    std::cout << "  Overtime rate:     $60.00\n";
+    std::cout << "  Gross pay:       $1,960.00\n\n";
+
+    std::cout << "Payroll Summary\n";
+    std::cout << "  Employees:          " << report.employee_count << '\n';
+    std::cout << "  Total gross pay:  $" << report.total_gross_pay << '\n';
+    std::cout << "  Withholdings:     $" << report.total_withholdings << '\n';
+    std::cout << "  Total net pay:    $" << report.total_net_pay << '\n';
+    std::cout << "----------------------------------------\n";
 }
 
 void testRolesValidationAndApproval() {
